@@ -27,4 +27,5 @@ What it does not stop is someone who edits the source code of the application.
 * Whoever can modify the source of the application can remove any check. The purpose is that doing so needs a change to the source, which is visible and overwritten by the next deploy.
 * Somebody who controls the machine can copy an open session while it lasts, up to one hour after the assertion was issued (one hour and fifteen minutes for Livewire requests served during the grace, see [Livewire](livewire.md)).
 * With outbound traffic blocked, an installation keeps the manifest it has.
+* The [integrity report](integrity-report.md) is not authenticated, because the installation holds no secret to authenticate it with. Whoever controls the code can forge it, so it makes tampering visible when it is careless and deliberate when it is not, nothing more.
 * The defaults of the flags are reachable by deleting the manifest, so a flag that unlocks something licensed should default to `false`. See [Feature flags](feature-flags.md).
