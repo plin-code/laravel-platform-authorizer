@@ -147,3 +147,17 @@ it('accepts an empty json object as a payload', function () {
 
     expect(CompactJws::verify($signer->signRaw('{"alg":"EdDSA","kid":"test-key-1"}', '{}'), [$signer->keyId() => $signer->publicKey()])->payload)->toBe([]);
 });
+
+it('signs a token that verifies and that the testing signer would have produced', function () {
+    $pair = sodium_crypto_sign_seed_keypair(hash('sha256', 'a-seed', true));
+    $header = '{"alg":"EdDSA","kid":"own-key"}';
+    $payload = '{"aud":"acme"}';
+
+    $token = CompactJws::sign($header, $payload, sodium_crypto_sign_secretkey($pair));
+
+    expect(explode('.', $token))->toHaveCount(3)
+        ->and($token)->toMatch('/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/')
+        ->and(CompactJws::verify($token, ['own-key' => base64_encode(sodium_crypto_sign_publickey($pair))])->payload)->toBe(['aud' => 'acme'])
+        ->and(CompactJws::verify($token, ['own-key' => (new Signer('another-seed'))->publicKey()])->failure)->toBe(JwsFailure::BadSignature)
+        ->and($token)->toBe((new Signer('a-seed', 'own-key'))->signRaw($header, $payload));
+});
