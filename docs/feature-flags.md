@@ -17,7 +17,7 @@ Install Pennant if the application does not have it yet (`composer require larav
 ],
 ```
 
-The `feature_manifests` table comes from the migration of the package:
+The `feature_manifests` table comes from the migrations of the package (they also create the `report_keys` table, see [Integrity report](integrity-report.md)):
 
 ```bash
 php artisan vendor:publish --tag=platform-authorizer-migrations

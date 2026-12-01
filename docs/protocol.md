@@ -54,24 +54,58 @@ Answers 200 with `{"manifest": "<jws>"}`, or 404 with `{"error": "not_found"}` w
 
 ## Reports
 
+The integrity report of the installation, see [Integrity report](integrity-report.md). It is signed with a key pair the installation generates, whose public half is enrolled on the authorizer first.
+
+### Enrolling the report key
+
 ```
-POST <url>/v1/reports/<installation>
+PUT <url>/v1/installations/<installation>/report-key
+Authorization: Bearer <assertion>
 Content-Type: application/json
 
-{"v": 1, "product": "<product>", "sent_at": 1790000000, "manifest_ver": 4, "facts": {"pkg.version": "v0.2.0", "app.env": "production"}}
+{"public_key": "<base64 of the 32 byte Ed25519 public key>"}
 ```
 
-The integrity report of the installation, see [Integrity report](integrity-report.md). The call has no bearer and no signature: the installation holds no secret to use for them. The body is at most 8 KB. `manifest_ver` is the version of the stored manifest when it verifies, otherwise `null`. `facts` is a JSON object of at most 64 entries. Keys match `^[a-z0-9][a-z0-9._-]{0,63}$`, values are strings of at most 256 bytes, and the authorizer treats them as opaque: it only compares them with the previous report. Answers:
+It needs the assertion of an authorized platform session, like a flag write, so it can only happen while the vendor is in the panel. The package sends it right after the callback accepts an assertion and, as a fallback, on the first authorized request while the key is not enrolled. Answers:
+
+| Status | What the package does |
+| --- | --- |
+| 204 | the key is stored (or was already the same), the package records that it is enrolled |
+| 401 `{"error": "expired"}` | the assertion has expired, logged, tried again on a later authorized request |
+| 401, 403 | the assertion was not accepted, logged, tried again on a later authorized request |
+| 429, 5xx, 3xx, 400, no answer | logged as unavailable or unreachable, tried again on a later authorized request |
+| any other answer | logged as unexpected, tried again on a later authorized request |
+
+A failed enrolment never blocks the panel, and is not tried more often than every five minutes (except right after the callback).
+
+### Sending a report
+
+```
+POST <url>/v1/reports/<installation>
+Content-Type: application/jose
+
+<compact JWS>
+```
+
+The body is a compact JWS, at most 12 KB, with the header `{"alg":"EdDSA","typ":"JWT"}` (no `kid`: the authorizer finds the key by installation), signed with the secret key of the installation. The payload is
+
+```
+{"v": 1, "product": "<product>", "sent_at": 1790000000, "manifest_ver": 4, "facts": {"pkg.version": "v0.2.0", "app.env": "production"}, "aud": "<url>", "ins": "<installation>"}
+```
+
+`aud` is the configured `url` exactly as the package compares the issuer of assertions (without a trailing slash) and `ins` the installation slug. The payload is at most 8 KB. `manifest_ver` is the version of the stored manifest when it verifies, otherwise `null`. `facts` is a JSON object of at most 64 entries. Keys match `^[a-z0-9][a-z0-9._-]{0,63}$`, values are strings of at most 256 bytes, and the authorizer treats them as opaque: it only compares them with the previous report. Answers:
 
 | Status | What the package does |
 | --- | --- |
 | 204 | the report was accepted, the command exits with 0 |
-| 400 | the report was malformed, logged as unavailable, the command exits with 1 |
+| 409 | no report key is enrolled on the authorizer: the local key is marked as not enrolled, logged, the command exits with 1 |
+| 401 | the signature was refused (wrong or replaced key): the local key is marked as not enrolled, logged, the command exits with 1 |
+| 400 | the report was malformed, or `sent_at` is more than 15 minutes off: logged as unavailable, the command exits with 1 |
 | 404 | the installation is unknown, logged, the command exits with 1 |
 | 429, 5xx, 3xx, no answer | logged as unavailable or unreachable, the command exits with 1 |
 | any other answer | logged as unexpected, the command exits with 1 |
 
-A report that was not delivered is not retried, the next one goes out with the next hourly run.
+When the local key is not enrolled the package does not send at all. A report that was not delivered is not retried, the next one goes out with the next hourly run.
 
 ## Token format
 

@@ -97,7 +97,7 @@ The first four come from the vendor. The published file ships `url` and `product
 | `guard` | `null` | Guard whose user is compared with the assertion, the default guard when null. |
 | `home` | `'/'` | Where to go after a successful authorization when no intended URL is stored. |
 | `denied_url` | `'/'` | Target of the link on the refusal page. |
-| `report.facts` | `[]` | Classes that add facts about the application to the [integrity report](integrity-report.md). Each implements `PlinCode\PlatformAuthorizer\Reports\ProvidesReportFacts`. A class that cannot be used is skipped with a warning, it never invalidates the configuration. |
+| `report.facts` | `[]` | Classes that add facts about the application to the [integrity report](integrity-report.md), which is signed with a key pair kept in the `report_keys` table (published and run with the other migration, see the [README](../README.md#installation)). Each implements `PlinCode\PlatformAuthorizer\Reports\ProvidesReportFacts`. A class that cannot be used is skipped with a warning, it never invalidates the configuration. |
 | `route_prefix`, `middleware` | `'platform-authorizer'`, `['web', 'auth']` | Prefix and middleware of the two routes of the round trip. |
 
 Slugs (`product` and `installation`) are made of letters, digits, dots, underscores and hyphens, start with a letter or a digit, and are at most 100 characters long. `home` and `denied_url` must be a path that starts with a single slash, or an absolute http(s) URL. Lists must be lists of non-empty strings.

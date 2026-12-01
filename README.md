@@ -38,7 +38,7 @@ php artisan vendor:publish --tag=platform-authorizer-migrations
 php artisan migrate
 ```
 
-The migration creates the `feature_manifests` table, which keeps the signed manifest of the installation.
+The migrations create the `feature_manifests` table, which keeps the signed manifest of the installation, and the `report_keys` table, which keeps the key pair that signs its [integrity report](docs/integrity-report.md).
 
 ## Quick Start
 

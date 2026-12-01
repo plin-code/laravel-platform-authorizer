@@ -74,8 +74,8 @@ return [
     'denied_url' => '/',
 
     /*
-    | Classes that add facts about the application to the integrity report
-    | sent by platform-authorizer:report. Each one implements
+    | Classes that add facts about the application to the signed integrity
+    | report sent by platform-authorizer:report. Each one implements
     | PlinCode\PlatformAuthorizer\Reports\ProvidesReportFacts and is resolved
     | from the container. Facts must never hold personal data: hashes,
     | counts, versions and booleans only. See docs/integrity-report.md.
