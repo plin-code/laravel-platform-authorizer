@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Fixed
+
+* The tests of protected components build snapshots that pass the route check added in Livewire 4.4.9, so they reach the guard on the component again, and a new test asserts that a snapshot whose page and route disagree is not served. The guard itself is unchanged and answers the same on every supported version.
+* `platform-authorizer:sync-flags` declares the configuration error it catches, which static analysis could not see through the container.
+
 ## 0.1.0 - 2026-10-01
 
 First public release.
