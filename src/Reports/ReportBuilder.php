@@ -32,7 +32,7 @@ use Throwable;
  */
 final class ReportBuilder
 {
-    public const int MAX_BODY_BYTES = 8192;
+    public const int MAX_PAYLOAD_BYTES = 8192;
 
     private const int FORMAT_VERSION = 1;
 
@@ -72,6 +72,7 @@ final class ReportBuilder
             'pkg.reference' => $this->fact('pkg.reference', fn (): string => $this->installed(InstalledVersions::getReference(...))),
             'pkg.source' => $this->fact('pkg.source', fn (): string => $this->sourceHash()),
             'pkg.keys' => $this->fact('pkg.keys', fn (): string => $this->keysHash($settings)),
+            'pkg.report_key' => $this->fact('pkg.report_key', fn (): string => $this->reportKeyHash()),
             'pkg.config' => $this->fact('pkg.config', fn (): string => $this->configHash($settings)),
             'pkg.pennant_store' => $this->fact('pkg.pennant_store', fn (): string => $this->pennantStore()),
             'pkg.manifest' => $manifestHash,
@@ -89,7 +90,7 @@ final class ReportBuilder
                 $reason = 'overflow';
             }
 
-            if ($reason === null && strlen($this->encode($settings, $sentAt, $manifestVersion, [...$facts, (string) $key => $value])) > self::MAX_BODY_BYTES) {
+            if ($reason === null && strlen($this->encode($settings, $sentAt, $manifestVersion, [...$facts, (string) $key => $value])) > self::MAX_PAYLOAD_BYTES) {
                 $reason = 'size';
             }
 
@@ -250,6 +251,17 @@ final class ReportBuilder
         return hash_final($hash);
     }
 
+    /**
+     * The hash of the raw public key of the installation, which the vendor
+     * can compare with the key it enrolled.
+     */
+    private function reportKeyHash(): string
+    {
+        $publicKey = base64_decode($this->app->make(ReportKeyStore::class)->publicKey(), true);
+
+        return $publicKey === false ? throw new RuntimeException('The report key is not valid base64.') : hash('sha256', $publicKey);
+    }
+
     private function keysHash(Settings $settings): string
     {
         $keys = $settings->keys;
@@ -350,6 +362,9 @@ final class ReportBuilder
      */
     private function encode(Settings $settings, int $sentAt, ?int $manifestVersion, array $facts): string
     {
+        // The audience and the installation are part of what is signed, so a
+        // report cannot be replayed on another authorizer or for another
+        // installation. They count against the size limit with the rest.
         // The facts are an object even when their keys are numbers or when
         // there are none, and the contents stay readable instead of being
         // inflated by escapes, which counts against the size limit.
@@ -359,6 +374,8 @@ final class ReportBuilder
             'sent_at' => $sentAt,
             'manifest_ver' => $manifestVersion,
             'facts' => (object) $facts,
+            'aud' => $settings->url,
+            'ins' => $settings->installation,
         ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     }
 

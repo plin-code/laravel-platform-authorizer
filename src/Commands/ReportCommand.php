@@ -7,14 +7,18 @@ use Illuminate\Support\Facades\Log;
 use PlinCode\PlatformAuthorizer\Client\AuthorizerClient;
 use PlinCode\PlatformAuthorizer\Exceptions\AuthorizerUnavailableException;
 use PlinCode\PlatformAuthorizer\Exceptions\InvalidConfigurationException;
+use PlinCode\PlatformAuthorizer\Exceptions\ReportKeyRefusedException;
 use PlinCode\PlatformAuthorizer\Reports\ReportBuilder;
+use PlinCode\PlatformAuthorizer\Reports\ReportKeyStore;
 use Throwable;
 
 /**
- * Sends the integrity report to the authorizer, so a change to this
- * installation shows up on the vendor's side. The report cannot be trusted
- * more than the code that builds it, see docs/integrity-report.md. It never
- * stops the application: every failure is logged and ends in an exit code.
+ * Sends the integrity report to the authorizer, signed with the report key
+ * of this installation, so a change to the installation shows up on the
+ * vendor's side. The signature keeps strangers out. It cannot make the
+ * report more trustworthy than the code that builds it, see
+ * docs/integrity-report.md. The command never stops the application: every
+ * failure is logged and ends in an exit code.
  */
 final class ReportCommand extends Command
 {
@@ -25,16 +29,31 @@ final class ReportCommand extends Command
     public function handle(): int
     {
         try {
-            $report = $this->laravel->make(ReportBuilder::class)->build();
-
             if ($this->option('dry-run')) {
-                $this->table(['Fact', 'Value'], array_map(fn (string $key, string $value): array => [$key, $value], array_keys($report->facts), $report->facts));
-                $this->components->info('Dry run, nothing was sent ('.strlen($report->body).' bytes).');
-
-                return self::SUCCESS;
+                return $this->dryRun();
             }
 
-            $this->laravel->make(AuthorizerClient::class)->sendReport($report->body);
+            $store = $this->laravel->make(ReportKeyStore::class);
+
+            if (! $store->isEnrolled()) {
+                Log::warning('Platform authorizer report key not enrolled', ['endpoint' => 'reports.write']);
+                $this->components->error('No report was sent: the report key is enrolled the next time the vendor opens the platform panel.');
+
+                return self::FAILURE;
+            }
+
+            $signed = $store->sign($this->laravel->make(ReportBuilder::class)->build()->payload);
+
+            try {
+                $this->laravel->make(AuthorizerClient::class)->sendReport($signed);
+            } catch (ReportKeyRefusedException) {
+                // The client has logged the status. The key is enrolled again
+                // the next time the vendor opens the platform panel.
+                $store->markNotEnrolled();
+                $this->components->error('The authorizer did not accept the report key. It is enrolled again the next time the vendor opens the platform panel.');
+
+                return self::FAILURE;
+            }
         } catch (InvalidConfigurationException $exception) {
             Log::error('Platform authorizer configuration is invalid', ['setting' => $exception->setting]);
             $this->components->error($exception->getMessage());
@@ -53,6 +72,19 @@ final class ReportCommand extends Command
         }
 
         $this->components->info('Integrity report sent.');
+
+        return self::SUCCESS;
+    }
+
+    /**
+     * @throws InvalidConfigurationException
+     */
+    private function dryRun(): int
+    {
+        $report = $this->laravel->make(ReportBuilder::class)->build();
+
+        $this->table(['Fact', 'Value'], array_map(fn (string $key, string $value): array => [$key, $value], array_keys($report->facts), $report->facts));
+        $this->components->info('Dry run, nothing was sent ('.strlen($report->payload).' bytes before signing).');
 
         return self::SUCCESS;
     }

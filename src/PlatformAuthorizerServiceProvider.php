@@ -29,7 +29,7 @@ class PlatformAuthorizerServiceProvider extends PackageServiceProvider
             ->hasTranslations()
             ->hasRoute('web')
             ->hasCommands([SyncFlagsCommand::class, ReportCommand::class])
-            ->hasMigration('create_feature_manifests_table');
+            ->hasMigrations(['create_feature_manifests_table', 'create_report_keys_table']);
     }
 
     public function packageBooted(): void

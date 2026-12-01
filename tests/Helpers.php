@@ -1,7 +1,10 @@
 <?php
 
+use PlinCode\PlatformAuthorizer\Reports\ReportKeyStore;
 use PlinCode\PlatformAuthorizer\Settings;
 use PlinCode\PlatformAuthorizer\Testing\Signer;
+
+const REPORT_URL = 'https://auth.example.test/v1/reports/mizuno-acme';
 
 const TEST_NONCE = 'aabbccddeeff00112233445566778899aabbccddeeff00112233445566778899';
 
@@ -80,4 +83,18 @@ function manifestClaims(array $overrides = []): array
         'flags' => ['check-in' => true, 'custom-fields.management' => false],
         ...$overrides,
     ];
+}
+
+function base64UrlDecode(string $segment): string
+{
+    return (string) base64_decode(strtr($segment, '-_', '+/'), true);
+}
+
+/**
+ * Records that the authorizer holds the report key, so a test that is not
+ * about the enrolment does not make a call to enrol it.
+ */
+function reportKeyEnrolled(): void
+{
+    app(ReportKeyStore::class)->markEnrolled();
 }

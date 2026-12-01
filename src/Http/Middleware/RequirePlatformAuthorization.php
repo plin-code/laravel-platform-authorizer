@@ -10,6 +10,7 @@ use PlinCode\PlatformAuthorizer\Http\AccessDecider;
 use PlinCode\PlatformAuthorizer\Http\AccessDecision;
 use PlinCode\PlatformAuthorizer\Http\LivewireRequest;
 use PlinCode\PlatformAuthorizer\PlatformAuthorization;
+use PlinCode\PlatformAuthorizer\Reports\ReportKeyEnrolment;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -26,6 +27,7 @@ final class RequirePlatformAuthorization
     public function __construct(
         private readonly AccessDecider $decider,
         private readonly PlatformAuthorization $authorization,
+        private readonly ReportKeyEnrolment $enrolment,
     ) {}
 
     public function handle(Request $request, Closure $next): Response
@@ -44,10 +46,23 @@ final class RequirePlatformAuthorization
         }
 
         return match ($this->decider->decide(LivewireRequest::isUpdate())) {
-            AccessDecision::Allow => $next($request),
+            AccessDecision::Allow => $this->serve($request, $next),
             AccessDecision::Authorize => redirect()->guest(route('platform-authorizer.redirect')),
             AccessDecision::Forbidden => abort(403),
             AccessDecision::Expired => abort($this->authorization->settings()->expiredStatus),
         };
+    }
+
+    /**
+     * An authorized request is the moment the authorizer will take the
+     * report key of this installation, if it does not hold it yet.
+     *
+     * @param  Closure(Request): Response  $next
+     */
+    private function serve(Request $request, Closure $next): Response
+    {
+        $this->enrolment->enrollIfNeeded();
+
+        return $next($request);
     }
 }

@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\Log;
 use PlinCode\PlatformAuthorizer\Exceptions\InvalidConfigurationException;
 use PlinCode\PlatformAuthorizer\Http\DeniedResponse;
 use PlinCode\PlatformAuthorizer\PlatformAuthorization;
+use PlinCode\PlatformAuthorizer\Reports\ReportKeyEnrolment;
 use PlinCode\PlatformAuthorizer\Settings;
 
 /**
@@ -18,7 +19,7 @@ use PlinCode\PlatformAuthorizer\Settings;
  */
 final class CallbackController
 {
-    public function __invoke(Request $request, PlatformAuthorization $authorization): RedirectResponse|Response
+    public function __invoke(Request $request, PlatformAuthorization $authorization, ReportKeyEnrolment $enrolment): RedirectResponse|Response
     {
         $nonce = $authorization->pullNonce();
 
@@ -49,6 +50,9 @@ final class CallbackController
         if (! $verification->isValid()) {
             return self::refuse((string) $verification->reason);
         }
+
+        // The assertion is brand new, the best moment to enrol the report key.
+        $enrolment->enrollIfNeeded(retryNow: true);
 
         return redirect()->intended($home);
     }
