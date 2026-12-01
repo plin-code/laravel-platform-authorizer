@@ -3,12 +3,14 @@
 use Illuminate\Auth\GenericUser;
 use Illuminate\Support\Facades\DB;
 use Laravel\Pennant\Feature;
+use PHPUnit\Framework\AssertionFailedError;
 use PlinCode\PlatformAuthorizer\Exceptions\AuthorizationExpiredException;
 use PlinCode\PlatformAuthorizer\Exceptions\AuthorizationRejectedException;
 use PlinCode\PlatformAuthorizer\Manifests\ManifestRepository;
 use PlinCode\PlatformAuthorizer\PlatformAuthorization;
 use PlinCode\PlatformAuthorizer\Testing\FakeAuthorizer;
 use PlinCode\PlatformAuthorizer\Testing\Signer;
+use PlinCode\PlatformAuthorizer\Tests\Fixtures\ShopFacts;
 
 beforeEach(function () {
     // An application configures the real key and its own values; the fake
@@ -140,4 +142,45 @@ it('serves the latest manifest to the synchronisation', function () {
 
 it('reports that no manifest exists before the first one is issued', function () {
     $this->artisan('platform-authorizer:sync-flags')->expectsOutputToContain('No manifest')->assertExitCode(0);
+});
+
+it('records the integrity reports it receives and answers them with 204', function () {
+    expect($this->fake->reports())->toBe([])
+        ->and($this->fake->reportFacts())->toBe([]);
+
+    $this->artisan('platform-authorizer:report')->assertExitCode(0);
+    $this->artisan('platform-authorizer:report')->assertExitCode(0);
+
+    expect($this->fake->reports())->toHaveCount(2)
+        ->and($this->fake->reports()[0])->toHaveKeys(['v', 'product', 'sent_at', 'manifest_ver', 'facts'])
+        ->and($this->fake->reportFacts())->toHaveKeys(['pkg.version', 'pkg.source', 'app.env']);
+});
+
+it('asserts that a report was sent, optionally with a condition on its facts', function () {
+    $this->artisan('platform-authorizer:report')->assertExitCode(0);
+
+    $this->fake->assertReportSent();
+    $this->fake->assertReportSent(fn (array $facts): bool => $facts['app.env'] === 'testing');
+    $this->fake->assertReportSent(fn (array $facts, array $report): bool => $report['product'] === 'mizuno-run-club' && $report['manifest_ver'] === null);
+
+    expect(fn () => $this->fake->assertReportSent(fn (array $facts): bool => $facts['app.env'] === 'production'))
+        ->toThrow(AssertionFailedError::class, 'satisfied the callback')
+        ->and(fn () => $this->fake->assertNoReportSent())->toThrow(AssertionFailedError::class);
+});
+
+it('asserts that no report was sent', function () {
+    $this->fake->assertNoReportSent();
+
+    expect(fn () => $this->fake->assertReportSent())->toThrow(AssertionFailedError::class, 'No integrity report was sent');
+});
+
+it('sees the facts the application adds and the manifest version of the fake', function () {
+    config()->set('platform-authorizer.report.facts', [ShopFacts::class]);
+    $this->fake->setFlags(['check-in' => true]);
+
+    $this->artisan('platform-authorizer:report')->assertExitCode(0);
+
+    $this->fake->assertReportSent(fn (array $facts, array $report): bool => $facts['shop.build'] === 'a1b2c3d'
+        && $facts['pkg.manifest_state'] === 'valid'
+        && $report['manifest_ver'] === 1);
 });
