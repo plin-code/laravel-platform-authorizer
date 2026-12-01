@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Added
+
+* `platform-authorizer:report`, scheduled hourly at minute 30, sends the authorizer an integrity report: hashes of the package source, the keys and the settings that decide the checks, the state of the stored manifest and a few more facts. Applications add facts of their own by listing classes that implement `ProvidesReportFacts` under `report.facts`. `--dry-run` prints the facts without sending them. The report is not authenticated and whoever owns the code can forge it, see `docs/integrity-report.md`.
+* `FakeAuthorizer` answers the report route and offers `reports()`, `reportFacts()`, `assertReportSent()` and `assertNoReportSent()`.
+
 ### Fixed
 
 * The tests of protected components build snapshots that pass the route check added in Livewire 4.4.9, so they reach the guard on the component again, and a new test asserts that a snapshot whose page and route disagree is not served. The guard itself is unchanged and answers the same on every supported version.

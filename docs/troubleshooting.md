@@ -17,12 +17,17 @@ The package logs short reason codes and setting names. It never logs a token, a 
 | `Feature manifest unreadable, shipped defaults in use` | `installation`, `reason: unreadable` | The `feature_manifests` table cannot be read. Run the migration. |
 | `Platform authorizer unreachable` | `endpoint` | No answer within `timeout`. |
 | `Platform authorizer unavailable` | `endpoint`, `status` | The authorizer answered 400, 429, a 5xx or a redirect. |
-| `Platform authorizer answered unexpectedly` | `endpoint`, `status` | Any other answer that had no manifest in it. |
+| `Platform authorizer does not know this installation` | `endpoint`, `status` | An integrity report was answered with 404. Check `PLATFORM_INSTALLATION` and `product`, and that the vendor registered the installation. |
+| `Platform authorizer answered unexpectedly` | `endpoint`, `status` | Any other answer that had no manifest in it, or, for an integrity report, any answer but 204. |
 | `Platform authorizer refused a flag write` | `endpoint`, `status` | 401 or 403 on a flag write: the identity was revoked, the installation deactivated, or the assertion was not accepted. An expired assertion is not logged here, it throws `AuthorizationExpiredException`. |
 | `Platform authorizer answered with a manifest that was not accepted` | `outcome` | A flag write returned a manifest that does not verify (`invalid`) or is older than the stored one (`older`). |
 | `Platform authorizer manifest not accepted during synchronisation` | `outcome` | The same, during `sync-flags`. |
+| `Platform authorizer report fact dropped` | `key`, `reason` | A fact of the application was left out of the integrity report. The reason is `reserved`, `key`, `duplicate`, `value`, `overflow` or `size`. |
+| `Platform authorizer report fact unavailable` | `fact`, `exception` or `reason` | A fact of the package could not be computed and was reported as `unavailable`. |
+| `Platform authorizer report facts provider skipped` | `provider`, `reason` | A class listed in `report.facts` was left out: `unresolvable`, `not_a_provider`, `failed` or `invalid`. |
+| `Platform authorizer report failed` | `endpoint`, `exception` | Something unforeseen stopped `platform-authorizer:report`. |
 
-The `endpoint` is `flags.read` (the synchronisation) or `flags.write` (a flag write).
+The `endpoint` is `flags.read` (the synchronisation), `flags.write` (a flag write) or `reports.write` (the integrity report). The last four messages are explained in [Integrity report](integrity-report.md#when-it-fails).
 
 ## Reasons
 

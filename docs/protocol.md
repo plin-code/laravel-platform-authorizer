@@ -52,6 +52,27 @@ GET <url>/v1/flags/<installation>
 
 Answers 200 with `{"manifest": "<jws>"}`, or 404 with `{"error": "not_found"}` when no manifest has been issued yet. It needs no credentials: a manifest is not a secret, and it is only accepted when its signature verifies. This is the call made by `platform-authorizer:sync-flags`, see [Feature flags](feature-flags.md).
 
+## Reports
+
+```
+POST <url>/v1/reports/<installation>
+Content-Type: application/json
+
+{"v": 1, "product": "<product>", "sent_at": 1790000000, "manifest_ver": 4, "facts": {"pkg.version": "v0.2.0", "app.env": "production"}}
+```
+
+The integrity report of the installation, see [Integrity report](integrity-report.md). The call has no bearer and no signature: the installation holds no secret to use for them. The body is at most 8 KB. `manifest_ver` is the version of the stored manifest when it verifies, otherwise `null`. `facts` is a JSON object of at most 64 entries. Keys match `^[a-z0-9][a-z0-9._-]{0,63}$`, values are strings of at most 256 bytes, and the authorizer treats them as opaque: it only compares them with the previous report. Answers:
+
+| Status | What the package does |
+| --- | --- |
+| 204 | the report was accepted, the command exits with 0 |
+| 400 | the report was malformed, logged as unavailable, the command exits with 1 |
+| 404 | the installation is unknown, logged, the command exits with 1 |
+| 429, 5xx, 3xx, no answer | logged as unavailable or unreachable, the command exits with 1 |
+| any other answer | logged as unexpected, the command exits with 1 |
+
+A report that was not delivered is not retried, the next one goes out with the next hourly run.
+
 ## Token format
 
 Assertions and manifests are compact JWS tokens: `base64url(header).base64url(payload).base64url(signature)`, without padding. The header is `{"alg":"EdDSA","kid":"<key id>"}`, and `EdDSA` (Ed25519) is the only algorithm accepted. The signature covers the exact bytes `<header>.<payload>` as received. The `kid` selects the public key in `keys` (see [Key rotation](key-rotation.md)). The header and the payload must be JSON objects.

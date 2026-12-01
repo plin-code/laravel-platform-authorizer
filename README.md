@@ -116,6 +116,7 @@ The package synchronises the flags every hour through the Laravel scheduler. Run
 * [Feature flags](docs/feature-flags.md): the Pennant store, defining, reading and writing flags, exceptions, synchronisation.
 * [Key rotation](docs/key-rotation.md): replacing the signing key without downtime.
 * [Customisation](docs/customisation.md): the refusal page, translations and locales, publish tags.
+* [Integrity report](docs/integrity-report.md): the hourly report of facts about the installation, what it cannot prove, adding facts of your own.
 * [Protocol](docs/protocol.md): the endpoints, the token format and the claims.
 * [Troubleshooting](docs/troubleshooting.md): log messages, refusal reasons and the `AssertionRejected` event.
 * [Testing your application](docs/testing.md): the `FakeAuthorizer` helper.
