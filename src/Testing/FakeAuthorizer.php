@@ -2,12 +2,14 @@
 
 namespace PlinCode\PlatformAuthorizer\Testing;
 
+use Closure;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Contracts\Auth\CanResetPassword;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
 use Laravel\Pennant\Feature;
 use LogicException;
+use PHPUnit\Framework\Assert;
 use PlinCode\PlatformAuthorizer\Assertions\Assertion;
 use PlinCode\PlatformAuthorizer\Assertions\AssertionVerifier;
 use PlinCode\PlatformAuthorizer\Jws\CompactJws;
@@ -36,6 +38,9 @@ final class FakeAuthorizer
     private ?string $latest = null;
 
     private int $writes = 0;
+
+    /** @var list<array<string, mixed>> */
+    private array $reports = [];
 
     private function __construct(private readonly Signer $signer) {}
 
@@ -151,6 +156,55 @@ final class FakeAuthorizer
         return $this->writes;
     }
 
+    /**
+     * The integrity reports the authorizer received, oldest first, each one
+     * as the decoded JSON body: `v`, `product`, `sent_at`, `manifest_ver`
+     * and `facts`.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function reports(): array
+    {
+        return $this->reports;
+    }
+
+    /**
+     * The facts of the latest integrity report, empty when none was sent.
+     *
+     * @return array<string, string>
+     */
+    public function reportFacts(): array
+    {
+        $facts = $this->reports === [] ? [] : $this->reports[array_key_last($this->reports)]['facts'];
+
+        return is_array($facts) ? $facts : [];
+    }
+
+    /**
+     * Asserts that an integrity report reached the authorizer. With a
+     * callback, at least one report must satisfy it. The callback receives
+     * the facts and the whole decoded report, and returns a boolean.
+     *
+     * @param  (Closure(array<string, string>, array<string, mixed>): bool)|null  $callback
+     */
+    public function assertReportSent(?Closure $callback = null): void
+    {
+        Assert::assertNotSame([], $this->reports, 'No integrity report was sent to the fake authorizer.');
+
+        if ($callback === null) {
+            return;
+        }
+
+        $matching = array_filter($this->reports, fn (array $report): bool => (bool) $callback(is_array($report['facts']) ? $report['facts'] : [], $report));
+
+        Assert::assertNotSame([], $matching, 'No integrity report sent to the fake authorizer satisfied the callback.');
+    }
+
+    public function assertNoReportSent(): void
+    {
+        Assert::assertSame([], $this->reports, 'An integrity report was sent to the fake authorizer.');
+    }
+
     private function answer(): void
     {
         $base = rtrim((string) config('platform-authorizer.url'), '/');
@@ -161,6 +215,7 @@ final class FakeAuthorizer
                 ? Http::response(['error' => 'not_found'], 404)
                 : Http::response(['manifest' => $this->latest]),
             $base.'/v1/flags' => fn (Request $request) => $this->write($request),
+            $base.'/v1/reports/'.rawurlencode($installation) => fn (Request $request) => $this->receiveReport($request),
         ]);
     }
 
@@ -184,6 +239,23 @@ final class FakeAuthorizer
         $this->writes++;
 
         return Http::response(['manifest' => $this->latest]);
+    }
+
+    /**
+     * Answers like the authorizer: 204 for a JSON object with facts, 400 for
+     * anything else.
+     */
+    private function receiveReport(Request $request): mixed
+    {
+        $report = json_decode($request->body(), true);
+
+        if (! is_array($report) || ! isset($report['facts']) || ! is_array($report['facts'])) {
+            return Http::response(['error' => 'malformed'], 400);
+        }
+
+        $this->reports[] = $report;
+
+        return Http::response('', 204);
     }
 
     /**
