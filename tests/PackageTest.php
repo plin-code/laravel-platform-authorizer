@@ -13,10 +13,10 @@ it('publishes the configuration and the migration under the tags the readme name
     expect(ServiceProvider::pathsToPublish(PlatformAuthorizerServiceProvider::class, $tag))->not->toBeEmpty();
 })->with(['platform-authorizer-config', 'platform-authorizer-migrations']);
 
-it('registers the routes of the round trip and the synchronisation command', function () {
+it('registers the routes of the round trip and the commands', function () {
     expect(Route::has('platform-authorizer.redirect'))->toBeTrue()
         ->and(Route::has('platform-authorizer.callback'))->toBeTrue()
-        ->and(Artisan::all())->toHaveKey('platform-authorizer:sync-flags');
+        ->and(Artisan::all())->toHaveKeys(['platform-authorizer:sync-flags', 'platform-authorizer:report']);
 });
 
 it('ships a configuration that answers an expired authorization with 419', function () {
@@ -28,4 +28,8 @@ it('ships a configuration that reads nothing from the environment but the instal
 
     expect(preg_match_all('/env\(/', $source))->toBe(1)
         ->and($source)->toContain("env('PLATFORM_INSTALLATION')");
+});
+
+it('ships a configuration with no application facts for the integrity report', function () {
+    expect((require __DIR__.'/../config/platform-authorizer.php')['report'])->toBe(['facts' => []]);
 });
