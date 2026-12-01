@@ -25,7 +25,11 @@ class SyncFlagsCommand extends Command
     public function handle(): int
     {
         try {
-            $token = $this->laravel->make(AuthorizerClient::class)->fetchManifest();
+            // The container validates the configuration when it builds the
+            // client, which static analysis cannot follow through make().
+            /** @throws InvalidConfigurationException */
+            $client = $this->laravel->make(AuthorizerClient::class);
+            $token = $client->fetchManifest();
             $repository = $this->laravel->make(ManifestRepository::class);
         } catch (InvalidConfigurationException $exception) {
             Log::error('Platform authorizer configuration is invalid', ['setting' => $exception->setting]);
