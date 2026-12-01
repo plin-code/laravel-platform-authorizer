@@ -26,6 +26,8 @@ Livewire replays the middleware of the page a component was rendered on, and the
 
 A component is protected when its class name starts with one of the namespaces followed by a backslash. A protected component answers like a Livewire request to the middleware: a 403, or `expired_status` once the grace is over.
 
+From Livewire 4.4.9 the snapshot also records the route of its page, and Livewire answers 404 to a snapshot whose page and route disagree, before any component hydrates. That closes the crudest forgery but not the one this check is for: the route is signed with the same key, so whoever holds the key can name a page that matches no route (with no route recorded), or a route that carries no middleware (with that route recorded), and Livewire accepts it. The check on the component runs in both cases and refuses a protected component without a valid authorization. It behaves the same on every supported version of Livewire.
+
 ## A minimal panel
 
 ```php

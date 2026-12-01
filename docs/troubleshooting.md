@@ -45,6 +45,10 @@ The `endpoint` is `flags.read` (the synchronisation) or `flags.write` (a flag wr
 
 The codes from `malformed` onwards are also carried by the `AssertionRejected` event.
 
+## A Livewire update answers 404
+
+The package refuses a Livewire update with a 403 or with `expired_status`, never with a 404. From Livewire 4.4.9 a 404 comes from Livewire itself: the snapshot of the component does not match the page and route it records, or it was rendered by an older Livewire and records no route. After updating Livewire, reload the pages that were already open. See [Livewire](livewire.md#protected-components) for how the check on protected components relates to it.
+
 ## Events
 
 `PlinCode\PlatformAuthorizer\Events\AssertionRejected` is dispatched whenever an assertion or a manifest is refused, so an application can listen to it, for instance to raise an alert on an unexpected key id. It carries:
