@@ -7,6 +7,7 @@ use Illuminate\Contracts\Foundation\Application;
 use Laravel\Pennant\FeatureManager;
 use Livewire\Component;
 use Livewire\Livewire;
+use PlinCode\PlatformAuthorizer\Commands\ReportCommand;
 use PlinCode\PlatformAuthorizer\Commands\SyncFlagsCommand;
 use PlinCode\PlatformAuthorizer\Http\Middleware\RequirePlatformAuthorization;
 use PlinCode\PlatformAuthorizer\Http\ProtectedComponentGuard;
@@ -27,7 +28,7 @@ class PlatformAuthorizerServiceProvider extends PackageServiceProvider
             ->hasViews()
             ->hasTranslations()
             ->hasRoute('web')
-            ->hasCommand(SyncFlagsCommand::class)
+            ->hasCommands([SyncFlagsCommand::class, ReportCommand::class])
             ->hasMigration('create_feature_manifests_table');
     }
 
@@ -37,6 +38,10 @@ class PlatformAuthorizerServiceProvider extends PackageServiceProvider
         // the hour, and a rolled back manifest is caught by the same run.
         $this->callAfterResolving(Schedule::class, function (Schedule $schedule): void {
             $schedule->command(SyncFlagsCommand::class)->hourly()->withoutOverlapping();
+
+            // Half an hour apart from the synchronisation, so the two calls
+            // never reach the authorizer in the same minute.
+            $schedule->command(ReportCommand::class)->hourlyAt(30)->withoutOverlapping();
         });
 
         // The driver exists only where Pennant is installed. Registering it

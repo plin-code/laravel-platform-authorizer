@@ -33,6 +33,21 @@ final class ManifestRepository
     }
 
     /**
+     * The stored token exactly as it is in the table, verified or not, or
+     * null when there is none. The integrity report needs it to tell a
+     * missing manifest from one that was altered, so unlike current() it
+     * lets a database failure through for the caller to deal with.
+     *
+     * @throws QueryException
+     */
+    public function storedToken(): ?string
+    {
+        $token = DB::table(self::TABLE)->where('installation', $this->settings->installation)->value('token');
+
+        return is_string($token) ? $token : null;
+    }
+
+    /**
      * @param  bool  $warnWhenMissing  false where no manifest yet is expected, like before the first store
      */
     private function read(bool $warnWhenMissing): ?Manifest

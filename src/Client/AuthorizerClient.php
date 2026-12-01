@@ -92,6 +92,32 @@ final class AuthorizerClient
         return $this->manifestFrom($response, 'flags.write');
     }
 
+    /**
+     * Sends the integrity report. Only a 204 counts as delivered. The call
+     * carries no credential, because this installation holds no secret to
+     * give: the report is evidence a vendor can compare, not an authenticated
+     * statement.
+     *
+     * @throws AuthorizerUnavailableException
+     */
+    public function sendReport(string $body): void
+    {
+        $response = $this->send(fn (PendingRequest $request): Response => $request
+            ->withBody($body, 'application/json')
+            ->post('/v1/reports/'.rawurlencode($this->settings->installation)), 'reports.write');
+
+        if ($response->status() === 204) {
+            return;
+        }
+
+        Log::warning(
+            $response->status() === 404 ? 'Platform authorizer does not know this installation' : 'Platform authorizer answered unexpectedly',
+            ['endpoint' => 'reports.write', 'status' => $response->status()],
+        );
+
+        throw new AuthorizerUnavailableException;
+    }
+
     private function manifestFrom(Response $response, string $endpoint): string
     {
         $manifest = $response->successful() ? $response->json('manifest') : null;
