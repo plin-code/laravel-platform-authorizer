@@ -6,7 +6,7 @@ use JsonException;
 use stdClass;
 
 /**
- * Verifies compact JWS tokens signed with Ed25519 (alg EdDSA, the only
+ * Verifies, and signs, compact JWS tokens with Ed25519 (alg EdDSA, the only
  * algorithm accepted). ext-sodium does the cryptography, so no JWT library
  * is needed.
  *
@@ -73,6 +73,25 @@ final class CompactJws
         }
 
         return JwsResult::verified($claims, $kid);
+    }
+
+    /**
+     * Signs a header and a payload exactly as given, the way the authorizer
+     * does for the tokens this class verifies. The report an installation
+     * sends is the only token it signs itself, with a key that is its own.
+     *
+     * @param  non-empty-string  $secretKey  the raw Ed25519 secret key
+     */
+    public static function sign(string $header, string $payload, #[\SensitiveParameter] string $secretKey): string
+    {
+        $signingInput = self::encode($header).'.'.self::encode($payload);
+
+        return $signingInput.'.'.self::encode(sodium_crypto_sign_detached($signingInput, $secretKey));
+    }
+
+    private static function encode(string $bytes): string
+    {
+        return rtrim(strtr(base64_encode($bytes), '+/', '-_'), '=');
     }
 
     /**
