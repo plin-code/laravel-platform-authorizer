@@ -10,6 +10,8 @@ beforeEach(function () {
     $this->signer = new Signer;
     config()->set('platform-authorizer', configFor($this->signer, ['except_routes' => ['probe.logout']]));
     $this->user = new GenericUser(['id' => 1, 'email' => 'vendor@example.test']);
+    // Not about the enrolment of the report key, so no call is made to enrol it.
+    reportKeyEnrolled();
 });
 
 afterEach(fn () => Carbon::setTestNow());

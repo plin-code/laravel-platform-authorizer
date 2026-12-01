@@ -11,6 +11,7 @@ use InvalidArgumentException;
 use PlinCode\PlatformAuthorizer\Exceptions\AuthorizationExpiredException;
 use PlinCode\PlatformAuthorizer\Exceptions\AuthorizationRejectedException;
 use PlinCode\PlatformAuthorizer\Exceptions\AuthorizerUnavailableException;
+use PlinCode\PlatformAuthorizer\Exceptions\ReportKeyRefusedException;
 use PlinCode\PlatformAuthorizer\Settings;
 
 /**
@@ -79,35 +80,79 @@ final class AuthorizerClient
                 'flags' => array_is_list($flags) ? (object) $flags : $flags,
             ]), 'flags.write');
 
-        if ($response->status() === 401 && $response->json('error') === 'expired') {
-            throw new AuthorizationExpiredException($this->settings->expiredStatus);
-        }
-
-        if ($response->status() === 401 || $response->status() === 403) {
-            Log::warning('Platform authorizer refused a flag write', ['endpoint' => 'flags.write', 'status' => $response->status()]);
-
-            throw new AuthorizationRejectedException;
-        }
+        $this->refuseBearer($response, 'flags.write', 'Platform authorizer refused a flag write');
 
         return $this->manifestFrom($response, 'flags.write');
     }
 
     /**
-     * Sends the integrity report. Only a 204 counts as delivered. The call
-     * carries no credential, because this installation holds no secret to
-     * give: the report is evidence a vendor can compare, not an authenticated
-     * statement.
+     * Gives the authorizer the public key this installation signs its
+     * reports with, presenting the assertion of the current session as
+     * bearer like a flag write does. Only a 204 counts as stored.
      *
+     * @throws AuthorizationExpiredException
+     * @throws AuthorizationRejectedException
      * @throws AuthorizerUnavailableException
      */
-    public function sendReport(string $body): void
+    public function enrollReportKey(string $assertion, string $publicKey): void
     {
         $response = $this->send(fn (PendingRequest $request): Response => $request
-            ->withBody($body, 'application/json')
+            ->withToken($assertion)
+            ->put('/v1/installations/'.rawurlencode($this->settings->installation).'/report-key', ['public_key' => $publicKey]), 'report_key.write');
+
+        $this->refuseBearer($response, 'report_key.write', 'Platform authorizer refused the report key');
+
+        if ($response->status() !== 204) {
+            Log::warning('Platform authorizer answered unexpectedly', ['endpoint' => 'report_key.write', 'status' => $response->status()]);
+
+            throw new AuthorizerUnavailableException;
+        }
+    }
+
+    /**
+     * What a call made with an assertion as bearer does when the authorizer
+     * does not accept the assertion: an expired one is told apart, so the
+     * page can offer to start over, and every other refusal is logged.
+     *
+     * @throws AuthorizationExpiredException
+     * @throws AuthorizationRejectedException
+     */
+    private function refuseBearer(Response $response, string $endpoint, string $message): void
+    {
+        if ($response->status() === 401 && $response->json('error') === 'expired') {
+            throw new AuthorizationExpiredException($this->settings->expiredStatus);
+        }
+
+        if ($response->status() === 401 || $response->status() === 403) {
+            Log::warning($message, ['endpoint' => $endpoint, 'status' => $response->status()]);
+
+            throw new AuthorizationRejectedException;
+        }
+    }
+
+    /**
+     * Sends the integrity report, a compact JWS signed with the report key
+     * of this installation. Only a 204 counts as delivered. A 409 (no key
+     * enrolled) or a 401 (a signature the authorizer does not accept) say
+     * the key has to be enrolled again.
+     *
+     * @throws ReportKeyRefusedException
+     * @throws AuthorizerUnavailableException
+     */
+    public function sendReport(string $signedReport): void
+    {
+        $response = $this->send(fn (PendingRequest $request): Response => $request
+            ->withBody($signedReport, 'application/jose')
             ->post('/v1/reports/'.rawurlencode($this->settings->installation)), 'reports.write');
 
         if ($response->status() === 204) {
             return;
+        }
+
+        if ($response->status() === 401 || $response->status() === 409) {
+            Log::warning('Platform authorizer did not accept the report key', ['endpoint' => 'reports.write', 'status' => $response->status()]);
+
+            throw new ReportKeyRefusedException($response->status());
         }
 
         Log::warning(

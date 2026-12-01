@@ -17,6 +17,8 @@ beforeEach(function () {
         'protected_livewire_namespaces' => ['PlinCode\\PlatformAuthorizer\\Tests\\Fixtures'],
     ]));
     $this->user = new GenericUser(['id' => 1, 'email' => 'vendor@example.test']);
+    // Not about the enrolment of the report key, so no call is made to enrol it.
+    reportKeyEnrolled();
 
     Route::middleware('web')->get('/other', fn () => Blade::render('<html><body><livewire:other-panel /></body></html>'));
 });

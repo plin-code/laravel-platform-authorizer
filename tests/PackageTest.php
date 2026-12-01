@@ -33,3 +33,9 @@ it('ships a configuration that reads nothing from the environment but the instal
 it('ships a configuration with no application facts for the integrity report', function () {
     expect((require __DIR__.'/../config/platform-authorizer.php')['report'])->toBe(['facts' => []]);
 });
+
+it('publishes the migration of the report key next to the one of the manifests', function () {
+    $published = array_keys(ServiceProvider::pathsToPublish(PlatformAuthorizerServiceProvider::class, 'platform-authorizer-migrations'));
+
+    expect(implode(' ', $published))->toContain('create_feature_manifests_table', 'create_report_keys_table');
+});

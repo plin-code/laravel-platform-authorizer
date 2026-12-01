@@ -18,6 +18,7 @@ use PlinCode\PlatformAuthorizer\Manifests\ManifestCache;
 use PlinCode\PlatformAuthorizer\Manifests\ManifestRepository;
 use PlinCode\PlatformAuthorizer\Manifests\StoreOutcome;
 use PlinCode\PlatformAuthorizer\PlatformAuthorization;
+use PlinCode\PlatformAuthorizer\Reports\ReportKeyStore;
 use PlinCode\PlatformAuthorizer\Settings;
 use stdClass;
 
@@ -41,6 +42,12 @@ final class FakeAuthorizer
 
     /** @var list<array<string, mixed>> */
     private array $reports = [];
+
+    private ?string $reportKey = null;
+
+    private int $enrolments = 0;
+
+    private ?int $reportStatus = null;
 
     private function __construct(private readonly Signer $signer) {}
 
@@ -157,9 +164,62 @@ final class FakeAuthorizer
     }
 
     /**
-     * The integrity reports the authorizer received, oldest first, each one
-     * as the decoded JSON body: `v`, `product`, `sent_at`, `manifest_ver`
-     * and `facts`.
+     * Enrols the report key of this installation on the fake authorizer
+     * without a platform session, as if the vendor had opened the panel.
+     * Meant to put a test in the state where reports can be sent.
+     */
+    public function enrollReportKey(): void
+    {
+        $store = app(ReportKeyStore::class);
+
+        $this->reportKey = $store->publicKey();
+        $store->markEnrolled();
+    }
+
+    /**
+     * The base64 public key enrolled on the fake authorizer, null when none.
+     */
+    public function reportKey(): ?string
+    {
+        return $this->reportKey;
+    }
+
+    /** How many times the fake authorizer stored a report key. */
+    public function reportKeyEnrolments(): int
+    {
+        return $this->enrolments;
+    }
+
+    public function assertReportKeyEnrolled(): void
+    {
+        Assert::assertNotNull($this->reportKey, 'No report key was enrolled on the fake authorizer.');
+    }
+
+    public function assertReportKeyNotEnrolled(): void
+    {
+        Assert::assertNull($this->reportKey, 'A report key was enrolled on the fake authorizer.');
+    }
+
+    /**
+     * Makes the fake authorizer answer every report with this status,
+     * whatever it holds. 409 is what a service without a report key says,
+     * 401 what it says to a signature it does not accept.
+     */
+    public function refuseReports(int $status): void
+    {
+        $this->reportStatus = $status;
+    }
+
+    /** Goes back to checking reports for real. */
+    public function acceptReports(): void
+    {
+        $this->reportStatus = null;
+    }
+
+    /**
+     * The integrity reports the authorizer received and verified, oldest
+     * first, each one as its decoded payload: `v`, `product`, `sent_at`,
+     * `manifest_ver`, `facts`, `aud` and `ins`.
      *
      * @return list<array<string, mixed>>
      */
@@ -216,10 +276,15 @@ final class FakeAuthorizer
                 : Http::response(['manifest' => $this->latest]),
             $base.'/v1/flags' => fn (Request $request) => $this->write($request),
             $base.'/v1/reports/'.rawurlencode($installation) => fn (Request $request) => $this->receiveReport($request),
+            $base.'/v1/installations/'.rawurlencode($installation).'/report-key' => fn (Request $request) => $this->receiveReportKey($request),
         ]);
     }
 
-    private function write(Request $request): mixed
+    /**
+     * The refusal the real service gives a call whose bearer is not a
+     * genuine, unexpired assertion, or null when the bearer is good.
+     */
+    private function refuseBearer(Request $request): mixed
     {
         $bearer = $request->header('Authorization')[0] ?? '';
         $token = str_starts_with($bearer, 'Bearer ') ? substr($bearer, 7) : '';
@@ -235,6 +300,17 @@ final class FakeAuthorizer
             return Http::response(['error' => 'expired'], 401);
         }
 
+        return null;
+    }
+
+    private function write(Request $request): mixed
+    {
+        $refusal = $this->refuseBearer($request);
+
+        if ($refusal !== null) {
+            return $refusal;
+        }
+
         $this->latest = $this->issue($request['flags']);
         $this->writes++;
 
@@ -242,20 +318,80 @@ final class FakeAuthorizer
     }
 
     /**
-     * Answers like the authorizer: 204 for a JSON object with facts, 400 for
-     * anything else.
+     * Stores the report key like the authorizer: it needs a genuine
+     * assertion as bearer and the base64 of a 32 byte public key.
+     */
+    private function receiveReportKey(Request $request): mixed
+    {
+        $refusal = $this->refuseBearer($request);
+
+        if ($refusal !== null) {
+            return $refusal;
+        }
+
+        $publicKey = $request['public_key'] ?? null;
+        $raw = is_string($publicKey) ? base64_decode($publicKey, true) : false;
+
+        if ($raw === false || strlen($raw) !== SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES) {
+            return Http::response(['error' => 'malformed'], 400);
+        }
+
+        $this->reportKey = $publicKey;
+        $this->enrolments++;
+
+        return Http::response('', 204);
+    }
+
+    /**
+     * Answers a report like the authorizer: 409 without an enrolled key, 401
+     * for a signature that does not verify with it, 400 for anything
+     * malformed, for another audience or installation and for a `sent_at`
+     * more than 15 minutes away, otherwise 204.
      */
     private function receiveReport(Request $request): mixed
     {
-        $report = json_decode($request->body(), true);
+        if ($this->reportStatus !== null) {
+            return Http::response('', $this->reportStatus);
+        }
 
-        if (! is_array($report) || ! isset($report['facts']) || ! is_array($report['facts'])) {
+        if ($this->reportKey === null) {
+            return Http::response(['error' => 'no_report_key'], 409);
+        }
+
+        $parts = explode('.', $request->body());
+        $publicKey = base64_decode($this->reportKey, true);
+
+        if (count($parts) !== 3 || ! str_starts_with($request->header('Content-Type')[0] ?? '', 'application/jose') || $publicKey === false || strlen($publicKey) !== SODIUM_CRYPTO_SIGN_PUBLICKEYBYTES) {
+            return Http::response(['error' => 'malformed'], 400);
+        }
+
+        $signature = self::decode($parts[2]);
+
+        if ($signature === null || strlen($signature) !== SODIUM_CRYPTO_SIGN_BYTES
+            || ! sodium_crypto_sign_verify_detached($signature, $parts[0].'.'.$parts[1], $publicKey)) {
+            return Http::response(['error' => 'invalid'], 401);
+        }
+
+        $header = json_decode((string) self::decode($parts[0]), true);
+        $report = json_decode((string) self::decode($parts[1]), true);
+
+        if ($header !== ['alg' => 'EdDSA', 'typ' => 'JWT'] || ! is_array($report) || ! is_array($report['facts'] ?? null)
+            || ($report['aud'] ?? null) !== rtrim((string) config('platform-authorizer.url'), '/')
+            || ($report['ins'] ?? null) !== config('platform-authorizer.installation')
+            || ! is_int($report['sent_at'] ?? null) || abs(now()->getTimestamp() - $report['sent_at']) > 900) {
             return Http::response(['error' => 'malformed'], 400);
         }
 
         $this->reports[] = $report;
 
         return Http::response('', 204);
+    }
+
+    private static function decode(string $segment): ?string
+    {
+        $bytes = base64_decode(strtr($segment, '-_', '+/'), true);
+
+        return $bytes === false ? null : $bytes;
     }
 
     /**

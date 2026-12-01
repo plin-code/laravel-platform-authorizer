@@ -12,6 +12,8 @@ beforeEach(function () {
     $this->signer = new Signer;
     config()->set('platform-authorizer', configFor($this->signer, ['home' => '/platform', 'denied_url' => '/admin']));
     $this->user = new GenericUser(['id' => 1, 'email' => 'vendor@example.test']);
+    // Not about the enrolment of the report key, so no call is made to enrol it.
+    reportKeyEnrolled();
     $this->logged = [];
     Event::listen(MessageLogged::class, function (MessageLogged $event): void {
         $this->logged[] = $event->message.' '.json_encode($event->context);

@@ -30,6 +30,7 @@ arch('value objects are immutable')
         'PlinCode\PlatformAuthorizer\Manifests\ManifestVerification',
         'PlinCode\PlatformAuthorizer\Jws\JwsResult',
         'PlinCode\PlatformAuthorizer\Reports\Report',
+        'PlinCode\PlatformAuthorizer\Reports\StoredReportKey',
         'PlinCode\PlatformAuthorizer\Events\AssertionRejected',
     ])
     ->toBeReadonly();

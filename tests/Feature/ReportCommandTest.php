@@ -14,10 +14,9 @@ use Illuminate\Support\Facades\Schema;
 use PlinCode\PlatformAuthorizer\Manifests\ManifestRepository;
 use PlinCode\PlatformAuthorizer\Reports\ProvidesReportFacts;
 use PlinCode\PlatformAuthorizer\Reports\ReportBuilder;
+use PlinCode\PlatformAuthorizer\Reports\ReportKeyStore;
 use PlinCode\PlatformAuthorizer\Testing\Signer;
 use PlinCode\PlatformAuthorizer\Tests\Fixtures\ShopFacts;
-
-const REPORT_URL = 'https://auth.example.test/v1/reports/mizuno-acme';
 
 beforeEach(function () {
     Carbon::setTestNow(Carbon::createFromTimestamp(1_790_000_000));
@@ -25,6 +24,9 @@ beforeEach(function () {
     config()->set('platform-authorizer', configFor($this->signer));
     // What the authorizer answers can be changed by a test: a second
     // Http::fake would never be reached, the first stub that matches wins.
+    // The report key has been enrolled by a vendor visit, see ReportKeyTest.
+    $this->store = app(ReportKeyStore::class);
+    $this->store->markEnrolled();
     $this->answer = fn () => Http::response('', 204);
     Http::fake([REPORT_URL => fn () => ($this->answer)()]);
     $this->logged = [];
@@ -55,12 +57,16 @@ function provideFacts(string $name, array|Closure $facts): void
     config()->set('platform-authorizer.report.facts', [...config('platform-authorizer.report.facts', []), $name]);
 }
 
-/** The report the package sent last, decoded. */
+/** The signed report the package sent last, as it went on the wire. */
+function sentJws(): string
+{
+    return Http::recorded()->map(fn (array $pair): Request => $pair[0])->last()->body();
+}
+
+/** The payload of the report the package sent last, decoded. */
 function sentReport(): array
 {
-    $request = Http::recorded()->map(fn (array $pair): Request => $pair[0])->last();
-
-    return json_decode($request->body(), true, flags: JSON_THROW_ON_ERROR);
+    return json_decode(base64UrlDecode(explode('.', sentJws())[1]), true, flags: JSON_THROW_ON_ERROR);
 }
 
 function sentFacts(): array
@@ -93,25 +99,83 @@ function builtFacts(array $constructor = []): array
     return app()->make(ReportBuilder::class, $constructor)->build()->facts;
 }
 
-it('posts the envelope as json to the report url of the installation', function () {
+it('posts the signed envelope to the report url of the installation', function () {
     $this->artisan('platform-authorizer:report')->expectsOutputToContain('sent')->assertExitCode(0);
 
     Http::assertSentCount(1);
     Http::assertSent(function (Request $request): bool {
-        $body = json_decode($request->body(), false, flags: JSON_THROW_ON_ERROR);
+        [$header, $payload] = array_map('base64UrlDecode', array_slice(explode('.', $request->body()), 0, 2));
+        $body = json_decode($payload, false, flags: JSON_THROW_ON_ERROR);
 
         return $request->method() === 'POST'
             && $request->url() === REPORT_URL
-            && $request->hasHeader('Content-Type', 'application/json')
+            && $request->hasHeader('Content-Type', 'application/jose')
             && ! $request->hasHeader('Authorization')
-            && array_keys(get_object_vars($body)) === ['v', 'product', 'sent_at', 'manifest_ver', 'facts']
+            && $header === '{"alg":"EdDSA","typ":"JWT"}'
+            && array_keys(get_object_vars($body)) === ['v', 'product', 'sent_at', 'manifest_ver', 'facts', 'aud', 'ins']
             && $body->v === 1
             && $body->product === 'mizuno-run-club'
             && $body->sent_at === 1_790_000_000
             && $body->manifest_ver === null
-            && $body->facts instanceof stdClass;
+            && $body->facts instanceof stdClass
+            && $body->aud === 'https://auth.example.test'
+            && $body->ins === 'mizuno-acme';
     });
 });
+
+it('signs the report with the key of the installation', function () {
+    $this->artisan('platform-authorizer:report')->assertExitCode(0);
+
+    [$header, $payload, $signature] = explode('.', sentJws());
+
+    expect(sodium_crypto_sign_verify_detached(base64UrlDecode($signature), $header.'.'.$payload, (string) base64_decode($this->store->publicKey())))->toBeTrue();
+});
+
+it('keeps the audience as the issuer of assertions is compared, without a trailing slash', function () {
+    config()->set('platform-authorizer.url', 'https://auth.example.test/');
+
+    $this->artisan('platform-authorizer:report')->assertExitCode(0);
+
+    expect(sentReport()['aud'])->toBe('https://auth.example.test');
+});
+
+it('reports the hash of the public key it signs with', function () {
+    expect(builtFacts()['pkg.report_key'])->toBe(hash('sha256', (string) base64_decode($this->store->publicKey())));
+});
+
+it('does not send a report while the report key is not enrolled', function () {
+    $this->store->markNotEnrolled();
+
+    $this->artisan('platform-authorizer:report')
+        ->expectsOutputToContain('enrolled the next time the vendor opens the platform panel')
+        ->assertExitCode(1);
+
+    Http::assertNothingSent();
+    expect(delivered())->toBe([['level' => 'warning', 'message' => 'Platform authorizer report key not enrolled', 'context' => ['endpoint' => 'reports.write']]]);
+});
+
+it('forgets the enrolment when the authorizer holds no key or refuses the signature', function (int $status) {
+    $this->answer = fn () => Http::response('', $status);
+
+    $this->artisan('platform-authorizer:report')
+        ->expectsOutputToContain('enrolled again the next time the vendor opens the platform panel')
+        ->assertExitCode(1);
+
+    expect($this->store->isEnrolled())->toBeFalse()
+        ->and(delivered())->toBe([['level' => 'warning', 'message' => 'Platform authorizer did not accept the report key', 'context' => ['endpoint' => 'reports.write', 'status' => $status]]]);
+
+    $this->artisan('platform-authorizer:report')->assertExitCode(1);
+
+    Http::assertSentCount(1);
+})->with([409, 401]);
+
+it('keeps the enrolment when the authorizer is merely unavailable', function (int $status) {
+    $this->answer = fn () => Http::response('', $status);
+
+    $this->artisan('platform-authorizer:report')->assertExitCode(1);
+
+    expect($this->store->isEnrolled())->toBeTrue();
+})->with([400, 404, 429, 500]);
 
 it('reports the installed version and reference of the package', function () {
     $facts = builtFacts();
@@ -368,16 +432,17 @@ it('drops the overflow past 64 facts and keeps the facts of the package', functi
         ->and(loggedText())->not->toContain('SECRET-VALUE');
 });
 
-it('never sends a body above 8 KB', function () {
+it('never signs a payload above 8 KB, nor sends a body above 12 KB', function () {
     provideFacts('provider.one', collect(range(1, 60))->mapWithKeys(fn (int $number): array => ["shop.fact-{$number}" => str_repeat('é', 128)])->all());
 
     $this->artisan('platform-authorizer:report')->assertExitCode(0);
 
-    $request = Http::recorded()->first()[0];
+    $payload = base64UrlDecode(explode('.', sentJws())[1]);
     $dropped = loggedWith('Platform authorizer report fact dropped');
 
-    expect(strlen($request->body()))->toBeLessThanOrEqual(8192)
-        ->and(strlen($request->body()))->toBeGreaterThan(7500)
+    expect(strlen($payload))->toBeLessThanOrEqual(8192)
+        ->and(strlen($payload))->toBeGreaterThan(7500)
+        ->and(strlen(sentJws()))->toBeLessThanOrEqual(12288)
         ->and($dropped)->not->toBeEmpty()
         ->and(collect($dropped)->pluck('reason')->unique()->all())->toBe(['size'])
         ->and(sentFacts())->toHaveKey('app.debug')
@@ -427,7 +492,7 @@ it('fails with a warning and no exception when the authorizer refuses the report
     'server error' => [500, 'Platform authorizer unavailable'],
     'redirect' => [302, 'Platform authorizer unavailable'],
     'accepted with a body' => [200, 'Platform authorizer answered unexpectedly'],
-    'unauthorised' => [401, 'Platform authorizer answered unexpectedly'],
+    'forbidden' => [403, 'Platform authorizer answered unexpectedly'],
 ]);
 
 it('fails with a warning when the authorizer is unreachable', function () {
