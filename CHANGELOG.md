@@ -9,8 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-* `platform-authorizer:report`, scheduled hourly at minute 30, sends the authorizer an integrity report: hashes of the package source, the keys and the settings that decide the checks, the state of the stored manifest and a few more facts. Applications add facts of their own by listing classes that implement `ProvidesReportFacts` under `report.facts`. `--dry-run` prints the facts without sending them. The report is not authenticated and whoever owns the code can forge it, see `docs/integrity-report.md`.
-* `FakeAuthorizer` answers the report route and offers `reports()`, `reportFacts()`, `assertReportSent()` and `assertNoReportSent()`.
+* `platform-authorizer:report`, scheduled hourly at minute 30, sends the authorizer an integrity report: hashes of the package source, the keys and the settings that decide the checks, the state of the stored manifest and a few more facts. The report is signed (Ed25519) with a key pair the installation generates and keeps in the new `report_keys` table, so publish and run the migrations again. The public key is enrolled on the authorizer under the assertion of the vendor, right after the callback and on the first authorized request otherwise. Applications add facts of their own by listing classes that implement `ProvidesReportFacts` under `report.facts`. `--dry-run` prints the facts without sending them. The customer owns the server and the key, so whoever owns the code can still forge a report, see `docs/integrity-report.md`.
+* `FakeAuthorizer` answers the report and report key routes, verifies the signature, and offers `enrollReportKey()`, `reports()`, `reportFacts()`, `reportKey()`, `reportKeyEnrolments()`, `assertReportSent()`, `assertNoReportSent()`, `assertReportKeyEnrolled()`, `assertReportKeyNotEnrolled()`, `refuseReports()` and `acceptReports()`.
+* `CompactJws::sign()`, the signing counterpart of `CompactJws::verify()`.
 
 ### Fixed
 

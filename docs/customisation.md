@@ -43,6 +43,6 @@ These messages reach the user on the error page or in the Livewire error modal (
 | Tag | What it publishes |
 | --- | --- |
 | `platform-authorizer-config` | `config/platform-authorizer.php`, see [Configuration](configuration.md) |
-| `platform-authorizer-migrations` | The migration of the `feature_manifests` table |
+| `platform-authorizer-migrations` | The migrations of the `feature_manifests` and `report_keys` tables |
 | `platform-authorizer-views` | The refusal page |
 | `platform-authorizer-translations` | The English and Italian texts |

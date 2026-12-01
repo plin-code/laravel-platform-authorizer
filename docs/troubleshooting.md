@@ -22,12 +22,16 @@ The package logs short reason codes and setting names. It never logs a token, a 
 | `Platform authorizer refused a flag write` | `endpoint`, `status` | 401 or 403 on a flag write: the identity was revoked, the installation deactivated, or the assertion was not accepted. An expired assertion is not logged here, it throws `AuthorizationExpiredException`. |
 | `Platform authorizer answered with a manifest that was not accepted` | `outcome` | A flag write returned a manifest that does not verify (`invalid`) or is older than the stored one (`older`). |
 | `Platform authorizer manifest not accepted during synchronisation` | `outcome` | The same, during `sync-flags`. |
+| `Platform authorizer refused the report key` | `endpoint`, `status` | 401 or 403 when the public key of the installation was sent to the authorizer. An expired assertion is logged here with the status 401. The key is sent again on a later authorized request. |
+| `Platform authorizer report key not enrolled` | `endpoint` | `platform-authorizer:report` has nothing to sign with that the authorizer knows. Nothing was sent. The key is enrolled the next time the vendor opens the platform panel. |
+| `Platform authorizer did not accept the report key` | `endpoint`, `status` | The authorizer answered a report with 409 (no key enrolled) or 401 (signature refused). The key is enrolled again at the next authorized visit. |
+| `Platform authorizer report key enrolment failed` | `endpoint`, `exception` | Something unforeseen stopped the enrolment, for instance the `report_keys` table is missing: publish and run the migrations. The panel is not affected. |
 | `Platform authorizer report fact dropped` | `key`, `reason` | A fact of the application was left out of the integrity report. The reason is `reserved`, `key`, `duplicate`, `value`, `overflow` or `size`. |
 | `Platform authorizer report fact unavailable` | `fact`, `exception` or `reason` | A fact of the package could not be computed and was reported as `unavailable`. |
 | `Platform authorizer report facts provider skipped` | `provider`, `reason` | A class listed in `report.facts` was left out: `unresolvable`, `not_a_provider`, `failed` or `invalid`. |
 | `Platform authorizer report failed` | `endpoint`, `exception` | Something unforeseen stopped `platform-authorizer:report`. |
 
-The `endpoint` is `flags.read` (the synchronisation), `flags.write` (a flag write) or `reports.write` (the integrity report). The last four messages are explained in [Integrity report](integrity-report.md#when-it-fails).
+The `endpoint` is `flags.read` (the synchronisation), `flags.write` (a flag write), `reports.write` (the integrity report) or `report_key.write` (the enrolment of the key that signs it). The messages about report facts and the report key are explained in [Integrity report](integrity-report.md#when-it-fails).
 
 ## Reasons
 
